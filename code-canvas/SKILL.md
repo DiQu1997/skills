@@ -1,9 +1,9 @@
 ---
 name: code-canvas
-description: Turns code reading or diff review into an interactive 2D canvas instead of a linear document. Produces a self-contained HTML canvas of function-level code cards laid out spatially, with typed wires (call vs data flow) anchored to specific lines, line-attached intent notes, teal background notes, colored storyline regions, and a step-by-step guided camera. Long functions render as a fold-out outline of named logical blocks. Use when the user wants to understand a codebase, walk through code, or review changes visually — triggers include "walk me through", "explain this code", "how does X work", "make a canvas/walkthrough of", or dissatisfaction with reading long diffs top-to-bottom.
+description: Turns code reading or diff review into an interactive 2D canvas instead of a linear document. Produces a self-contained HTML canvas of function-level code cards laid out spatially, with typed wires (call vs data flow) anchored to specific lines, line-attached intent notes, teal background notes, colored storyline regions, and a step-by-step guided camera. Long functions render as logical blocks; clicking a block opens focused in-place reading with continuous code and contextual explanations. Use when the user wants to understand a codebase, walk through code, or review changes visually — triggers include "walk me through", "explain this code", "how does X work", "make a canvas/walkthrough of", or dissatisfaction with reading long diffs top-to-bottom.
 ---
 
-# code-canvas skill (v0.1)
+# code-canvas skill (v0.2)
 
 代码是源码，图是投影。本 skill 读一段代码（或一个变更），产出一张
 **可平移缩放的 2D 画布**：函数级代码卡片 + 策展过的连线 + 行级注释 +
@@ -16,7 +16,7 @@ description: Turns code reading or diff review into an interactive 2D canvas ins
    用户没说就用默认："有经验的工程师；中文；准确优先"。
    注意：这只是默认视角——读者还能在页面上设置自己的画像，对说明和
    变元注释做运行时的「按我的画像重讲」（见 schema.md）
-1. **确定范围**（同旧 skill 的 Mode A/B：给了文件直接读；给了主题先提
+1. **确定范围**（给了文件直接读；给了主题先提
    scope 提案，用户确认后继续）
 2. **读全文**，识别故事线（region）与卡片（函数/方法级）
 3. **策展连线**：call 线是骨架（call site 行 → 被调卡片）；data 线只画
@@ -143,8 +143,21 @@ description: Turns code reading or diff review into an interactive 2D canvas ins
 - `demo/cache-demo.json` / `.html` — 参考示例（缓存中间件，4 步故事线）
 - `mock/canvas-mock-v1.html` — 手工排版的形态原型（历史参考，勿再改）
 
-## 与旧 skill 的关系
+## 原地精读
 
-取代 `code-review-skill` 与 `code-reading-walkthrough` 的线性 HTML 文档
-形态。旧 skill 的分析管线思想（storyline 策展、重要性取舍、意图注释）
-保留，表达层全部换成本 canvas。
+Canvas 是唯一工作空间。点击卡片标题、逻辑块标题，或卡片右上角「精读」，原卡片在
+画布内放大；周围淡化、连线隐藏。卡片内所有块展开，源码保持连续，长代码
+在卡片内滚动，字号不随函数长度缩小。点击块标题或代码选中逻辑块，旁边
+显示 summary、explain 与可选 detail；变量注释仍可点击，「追问这一块」复用
+现有问答。Esc 或「退出精读」恢复进入前镜头与折叠状态。切换故事步骤会退出精读。
+
+创作要求：
+- 卡片代码保留完整函数或明确标注的连续摘选；不要为了精读添加另一份代码。
+- summary 讲清块的作用，explain 解释关键理由；较复杂的不变量、失败条件可放
+  `detail`（见 schema.md），按需展开，不为简单块填充长文。不确定意图标明推断。
+- 没有 blocks 的短函数也能精读；卡片说明提示用户直接阅读代码。
+- 精读显示的行号沿用卡片内行号，文件起始位置仍由 file 标注。
+
+验证精读时检查：长函数滚动不触发画布缩放、代码可选中、切块说明同步、问答可用、
+窄窗口代码和说明可访问、退出恢复位置和折叠状态。使用 tests/reading.mjs 回归验证。
+跨函数返回路径尚未实现；需要追踪其他函数时先退出精读再在画布中选择。

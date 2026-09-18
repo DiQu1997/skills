@@ -197,6 +197,39 @@
     border: 1px solid; margin-right: 8px; vertical-align: 1px; }
   #stitle { font-weight: 600; font-size: 13px; color: #e3e9f2; margin-bottom: 2px; }
   #scap { font-size: 12px; color: #98a2b0; line-height: 1.5; max-width: 560px; }
+
+  /* In-place reading: the original card stays in the canvas. */
+  body.reading #world > .card:not(.reading-card), body.reading .region,
+  body.reading #world > .note { opacity: .12; pointer-events: none; }
+  body.reading #world > svg { visibility: hidden; }
+  body.reading #bar, body.reading #hint, body.reading #profile-btn, body.reading #pp { display: none; }
+  .card.reading-card { z-index: 10; opacity: 1; display: grid;
+    grid-template-columns: minmax(0, 1fr) 280px; grid-template-rows: auto minmax(0, 1fr);
+    box-shadow: 0 20px 80px #0009; border-color: #779ac4; }
+  .reading-card .hdr { grid-column: 1 / -1; cursor: default; }
+  .reading-card .file { overflow: hidden; text-overflow: ellipsis; }
+  .reading-card > .body { overflow: auto; min-height: 0; touch-action: pan-x pan-y; cursor: text; }
+  .reading-card .ln { font-size: 14px; line-height: 1.85; }
+  .reading-card .ln.read-target { background: #58a6ff18; box-shadow: inset 3px 0 #79b8ff; }
+  .reading-card .blk { background: transparent; }
+  .reading-card .bbar { white-space: normal; }
+  .reading-card .bsum, .reading-card .bchev,
+  .reading-card .bxplain { display: none !important; }
+  .reading-card .bbar .bbtn { display: none; }
+  .reading-card .reader-detail { overflow: auto; border-left: 1px solid #39414d;
+    padding: 18px; font-size: 13px; line-height: 1.8; white-space: pre-wrap; }
+  .reader-detail h3 { color: #e1eaf5; font-size: 14px; margin-bottom: 12px; }
+  .reader-detail p { margin-bottom: 16px; }
+  .reader-detail button, .read-toggle { background: #283649; border: 1px solid #536881;
+    color: #dce9fb; padding: 4px 9px; border-radius: 6px; cursor: pointer; flex: none; }
+  .reader-detail details { margin: 12px 0; }
+  @media (max-width: 760px) {
+    .card.reading-card { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) 150px; }
+    .reading-card .file { display: none; }
+    .reading-card .read-toggle { margin-left: auto; }
+    .reading-card .reader-detail { border-left: 0; border-top: 1px solid #39414d; }
+  }
+
 </style>
 </head>
 <body>
@@ -213,7 +246,7 @@
   </div>
 </div>
 
-<div id="hint">拖拽平移 · 滚轮缩放<br>点击卡片标题 / 块条展开收起<br>◀ ▶ 或 ←→ 沿故事线走</div>
+<div id="hint">拖拽平移 · 滚轮缩放<br>点击卡片标题 / 块条原地精读<br>◀ ▶ 或 ←→ 沿故事线走</div>
 
 <button id="profile-btn">阅读画像</button>
 <div id="pp" hidden>
@@ -379,7 +412,7 @@ for (const c of DATA.cards) {
   const badge = c.diff
     ? `<span class="dbadge"><b>+${(diff.added || []).length}</b> <i>−${(diff.removed || []).length}</i></span>` : '';
   el.innerHTML = `<div class="hdr"><span class="chev">▾</span><span class="fname">${esc(c.name)}</span>${badge}`
-    + `<span class="file">${esc(c.file || '')}</span></div>`
+    + `<span class="file">${esc(c.file || '')}</span><button class="read-toggle" type="button">精读</button></div>`
     + `<div class="body">${buildBlocks(c.blocks, lineHtml, 1, raw.length, c.id, 0)}</div>`;
   world.appendChild(el);
 }
@@ -597,6 +630,7 @@ function bez(a, c1, c2, b, t) {
 let step = 0;
 const STEPS = DATA.steps && DATA.steps.length ? DATA.steps : [{ title: '总览', caption: '', fit: true }];
 function drawWires() {
+  if (document.body.classList.contains("reading")) return;
   relayoutColumns(); placeNotes(); fitRegions(); sizeWorld();
   svg.innerHTML = '';
   const active = STEPS[step].wires || null;
@@ -675,6 +709,7 @@ function focusOn(ids, animate = true) {
 
 /* ================= steps ================= */
 function setStep(i, animate = true) {
+  if (document.body.classList.contains("reading")) exitReading();
   step = Math.max(0, Math.min(STEPS.length - 1, i));
   const s = STEPS[step];
   (s.expand || []).forEach(id => {
@@ -740,6 +775,7 @@ for (const r of DATA.regions || []) {
   lb.addEventListener('click', () => setStep(firstStepOf[r.id]));
 }
 addEventListener('keydown', e => {
+  if (document.body.classList.contains('reading')) return;
   if (e.key === 'ArrowLeft') setStep(step - 1);
   if (e.key === 'ArrowRight') setStep(step + 1);
 });
@@ -940,8 +976,99 @@ document.getElementById('qa-input').addEventListener('keydown', e => {
   e.stopPropagation();
 });
 
+
+/* ================= in-place focused reading ================= */
+let reading = null;
+function positionReading() {
+  if (!reading) return;
+  const el = reading.el;
+  el.style.width = Math.min(innerWidth - 40, 1280) + 'px';
+  el.style.height = Math.max(180, innerHeight - 180) + 'px';
+  cam = {s: 1, x: (innerWidth - el.offsetWidth) / 2 - el.offsetLeft, y: 78 - el.offsetTop};
+  apply(false);
+}
+function selectReadingBlock(block, scroll = false) {
+  const {el, card, detail} = reading;
+  reading.block = block;
+  el.querySelectorAll('.ln').forEach(line => {
+    const n = Number(line.id.split('-L').pop());
+    line.classList.toggle('read-target', !!block && n >= block.lines[0] && n <= block.lines[1]);
+  });
+  detail.replaceChildren();
+  const add = (tag, text) => { const x = document.createElement(tag); x.textContent = text; detail.appendChild(x); return x; };
+  add('h3', block ? block.name : card.name);
+  add('p', block ? block.summary || '' : '连续阅读卡片中的源码。点击逻辑块标题或代码，查看对应解释。');
+  if (block?.explain) add('p', block.explain);
+  const d = block?.detail || {};
+  for (const [key, label] of [['why','为什么这样写'], ['invariants','必须保持的条件'], ['failure_modes','失败情况']]) {
+    if (!d[key]) continue;
+    const disclosure = add('details', '');
+    const title = document.createElement('summary'); title.textContent = label;
+    const content = document.createElement('p'); content.textContent = Array.isArray(d[key]) ? d[key].join('\n') : d[key];
+    disclosure.append(title, content);
+  }
+  if (block) {
+    const ask = add('button', '追问这一块');
+    ask.onclick = () => openQA(card.id, block.name);
+  }
+  if (scroll && block) {
+    const line = document.getElementById(card.id + '-L' + block.lines[0]);
+    const body = el.querySelector('.body');
+    body.scrollTop += line.getBoundingClientRect().top - body.getBoundingClientRect().top - 80;
+  }
+}
+function enterReading(cardId, blockName = null) {
+  if (reading) {
+    if (reading.card.id === cardId) { selectReadingBlock(findBlock(reading.card.blocks, blockName), true); return; }
+    exitReading();
+  }
+  const el = document.getElementById('card-' + cardId), card = cardById[cardId];
+  const body = el.querySelector('.body');
+  reading = {el, card, cam: {...cam}, focus: document.activeElement,
+    state: [el, ...el.querySelectorAll('*')].map(node => [node, node.className, node.getAttribute('style')]),
+    scroll: [body.scrollTop, body.scrollLeft]};
+  document.body.classList.add('reading');
+  el.classList.remove('collapsed'); el.classList.add('reading-card');
+  el.querySelectorAll('.blk').forEach(b => b.classList.remove('folded'));
+  el.querySelectorAll('.ln.hot').forEach(line => line.classList.remove('hot'));
+  el.querySelector('.read-toggle').textContent = '退出精读 · Esc';
+  const detail = document.createElement('aside'); detail.className = 'reader-detail';
+  detail.setAttribute('aria-label', '当前逻辑块说明'); el.appendChild(detail); reading.detail = detail;
+  positionReading();
+  selectReadingBlock(findBlock(card.blocks, blockName), true);
+  el.querySelector('.read-toggle').focus({preventScroll:true});
+}
+function exitReading() {
+  if (!reading) return;
+  const old = reading;
+  closeQA();
+  old.detail.remove();
+  for (const [node, cls, style] of old.state) {
+    node.className = cls;
+    if (style === null) node.removeAttribute('style'); else node.setAttribute('style', style);
+  }
+  old.el.querySelector('.read-toggle').textContent = '精读';
+  document.body.classList.remove('reading'); reading = null;
+  cam = old.cam; apply(false);
+  const body = old.el.querySelector('.body');
+  body.scrollTop = old.scroll[0]; body.scrollLeft = old.scroll[1];
+  old.focus?.focus({preventScroll:true});
+}
+addEventListener('keydown', e => {
+  if (e.key === 'Escape' && reading) { e.preventDefault(); exitReading(); }
+});
+
 /* ================= interactions ================= */
 world.addEventListener('click', e => {
+  const toggle = e.target.closest('.read-toggle');
+  if (toggle) { if (reading) exitReading(); else enterReading(toggle.closest('.card').id.slice(5)); return; }
+  if (reading && e.target.closest('.reader-detail')) return;
+  if (reading && e.target.closest('.bbar, .ln') && !e.target.closest('.term')) {
+    const blk = e.target.closest('.blk');
+    if (blk) selectReadingBlock(findBlock(reading.card.blocks, blk.querySelector('.bbar').dataset.bname));
+    return;
+  }
+  if (reading && e.target.closest('.hdr')) return;
   const term = e.target.closest('.term');
   if (term) {
     const note = document.getElementById(term.dataset.tn);
@@ -965,14 +1092,12 @@ world.addEventListener('click', e => {
   }
   const bar = e.target.closest('.bbar');
   if (bar) {
-    const blk = bar.parentElement;
-    blk.classList.toggle('folded');
-    bar.querySelector('.bchev').textContent = blk.classList.contains('folded') ? '▸' : '▾';
-    drawWires(); return;
+    enterReading(bar.dataset.card, bar.dataset.bname); return;
   }
   const hdr = e.target.closest('.hdr');
   if (hdr) {
     const card = hdr.closest('.card');
+    if (!e.target.closest('.chev')) { enterReading(card.id.slice(5)); return; }
     card.classList.toggle('collapsed');
     hdr.querySelector('.chev').textContent = card.classList.contains('collapsed') ? '▸' : '▾';
     drawWires();
@@ -989,6 +1114,7 @@ function pinchState() {
   return { d: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 };
 }
 vp.addEventListener('pointerdown', e => {
+  if (reading) return;
   pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pts.size === 2) {
     drag = null;
@@ -1030,6 +1156,7 @@ function endPointer(e) {
 vp.addEventListener('pointerup', endPointer);
 vp.addEventListener('pointercancel', endPointer);
 vp.addEventListener('wheel', e => {
+  if (reading) return;
   e.preventDefault();
   const f = Math.exp(-e.deltaY * .0012);
   const ns = Math.min(1.8, Math.max(.1, cam.s * f));
@@ -1038,7 +1165,7 @@ vp.addEventListener('wheel', e => {
   cam.s = ns;
   apply(false);
 }, { passive: false });
-addEventListener('resize', () => { drawWires(); if (STEPS[step].fit) fitAll(false); });
+addEventListener('resize', () => { if (reading) { positionReading(); return; } drawWires(); if (STEPS[step].fit) fitAll(false); });
 
 /* ================= init =================
    #s2 jumps to step 2; trailing debug letters: x = unfold everything,

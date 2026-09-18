@@ -40,6 +40,16 @@ def check_blocks(blocks, lo, hi, path, nlines):
             warn(f"{p}: summary 超 20 字（{len(b['summary'])}）")
         if len(b.get("explain") or "") > 140:
             warn(f"{p}: explain 超 120 字（{len(b['explain'])}）")
+        detail = b.get("detail", {})
+        if not isinstance(detail, dict):
+            err(f"{p}: detail 必须是对象")
+        else:
+            if "why" in detail and not isinstance(detail["why"], str):
+                err(f"{p}: detail.why 必须是字符串")
+            for field in ("invariants", "failure_modes"):
+                if field in detail and (not isinstance(detail[field], list) or
+                        any(not isinstance(x, str) for x in detail[field])):
+                    err(f"{p}: detail.{field} 必须是字符串数组")
         check_blocks(b.get("children"), s, e, p, nlines)
 
 

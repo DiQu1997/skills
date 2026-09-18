@@ -29,7 +29,8 @@ if (term) {
 const bar = await page.$('.bbar');
 if (bar) {
   await bar.click();
-  check('bbar click unfolds block', await page.$eval('.blk', b => !b.classList.contains('folded')));
+  check('bbar click enters reading', await page.$eval('body', b => b.classList.contains('reading')));
+  await page.keyboard.press('Escape');
 } else check('block bar present in demo', false);
 
 const ex = await page.$('.bbtn[data-act="explain"]');
@@ -43,7 +44,7 @@ check('ask button opens drawer', await page.$eval('#qa', q => q.classList.contai
 check('drawer shows block name', (await page.textContent('#qa-name')).length > 0);
 await page.click('#qa-close');
 
-await page.click('.card .hdr');
+await page.click('.card .hdr .chev');
 check('hdr click toggles card', true); // no throw = dispatched to header, not swallowed
 
 const before = await page.evaluate(() => world.style.transform);
