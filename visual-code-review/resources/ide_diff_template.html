@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{REVIEW_TITLE}} · Visual Code Review</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    body { margin: 0; padding: 0; }
+
+    /* Standalone browser fallback (applied via JS only when host CSS tokens are absent) */
+    body.standalone-dark {
+      --background: #0d1117; --sidebar: #161b22; --card: #161b22;
+      --border: #30363d; --card-border: #30363d;
+      --foreground: #e6edf3; --muted-foreground: #8b949e;
+      --primary: #3b82f6; --primary-foreground: #ffffff;
+      --secondary: #21262d; --secondary-foreground: #c9d1d9;
+      --success: #3fb950; --warning: #d29922; --error: #f85149;
+      --chart-1: #60a5fa; --chart-2: #34d399; --chart-3: #f59e0b;
+      --chart-4: #c084fc; --chart-5: #fb7185;
+    }
+    body.standalone-light {
+      --background: #f6f8fa; --sidebar: #eef1f5; --card: #ffffff;
+      --border: #d0d7de; --card-border: #d0d7de;
+      --foreground: #1f2328; --muted-foreground: #59636e;
+      --primary: #2563eb; --primary-foreground: #ffffff;
+      --secondary: #eaeef2; --secondary-foreground: #24292f;
+      --success: #1a7f37; --warning: #9a6700; --error: #cf222e;
+      --chart-1: #2563eb; --chart-2: #059669; --chart-3: #d97706;
+      --chart-4: #9333ea; --chart-5: #e11d48;
+    }
+
+    .code-font { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    .blk-c1 { --blk-color: var(--chart-1); }
+    .blk-c2 { --blk-color: var(--chart-2); }
+    .blk-c3 { --blk-color: var(--chart-3); }
+    .blk-c4 { --blk-color: var(--chart-4); }
+    .blk-c5 { --blk-color: var(--chart-5); }
+
+    /* Highlighted semantic change block within full-file context */
+    .code-block-group {
+      position: relative;
+      margin: 4px 0;
+      border-left: 3.5px solid var(--blk-color);
+      border-top: 1px solid color-mix(in srgb, var(--blk-color) 28%, transparent);
+      border-bottom: 1px solid color-mix(in srgb, var(--blk-color) 28%, transparent);
+      background: color-mix(in srgb, var(--blk-color) 9%, transparent);
+      transition: background 160ms ease, box-shadow 160ms ease, opacity 160ms ease;
+      cursor: pointer;
+      scroll-margin-top: 148px;
+    }
+    .code-block-group:hover, .code-block-group.is-active {
+      background: color-mix(in srgb, var(--blk-color) 16%, transparent);
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blk-color) 52%, transparent);
+    }
+    .code-block-group.is-dimmed { opacity: 0.45; }
+
+    /* Source Diff vs Pseudo-Code switching */
+    .code-block-toolbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 4px 12px 4px 10px;
+      font-size: 11px;
+      background: color-mix(in srgb, var(--blk-color) 16%, transparent);
+      border-bottom: 1px solid color-mix(in srgb, var(--blk-color) 26%, transparent);
+    }
+    .pseudo-toggle-btn {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 1.5px 8px; border-radius: 9999px; font-size: 11px; font-weight: 500;
+      border: 1px solid color-mix(in srgb, var(--blk-color) 45%, var(--border));
+      background: var(--card); color: var(--foreground);
+      cursor: pointer; transition: all 140ms ease; user-select: none; white-space: nowrap;
+    }
+    .pseudo-toggle-btn:hover {
+      border-color: var(--blk-color);
+      background: color-mix(in srgb, var(--blk-color) 18%, var(--card));
+    }
+    .pseudo-toggle-btn.is-pseudo-on {
+      background: var(--blk-color);
+      color: #ffffff;
+      border-color: var(--blk-color);
+    }
+    .pseudo-view {
+      display: none;
+      padding: 8px 14px 10px 14px;
+      background: color-mix(in srgb, var(--blk-color) 7%, var(--card));
+    }
+    .code-block-group.show-pseudo .source-view { display: none; }
+    .code-block-group.show-pseudo .pseudo-view { display: block; }
+    .pseudo-header {
+      font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+      color: var(--blk-color); margin-bottom: 5px; display: flex; align-items: center; gap: 6px;
+    }
+    .pseudo-line {
+      display: grid; grid-template-columns: 28px 1fr;
+      line-height: 1.62; font-size: 12.1px; white-space: pre-wrap;
+    }
+    .pseudo-step {
+      color: var(--blk-color); font-weight: 700; opacity: 0.85; user-select: none;
+    }
+
+    /* Callout cards (margin-aligned via JS on desktop) */
+    .cards-pane { position: relative; }
+    .callout-card {
+      position: relative;
+      border: 1px solid var(--card-border);
+      border-left: 4px solid var(--blk-color);
+      background: var(--card);
+      transition: box-shadow 160ms ease, border-color 160ms ease, opacity 160ms ease;
+      cursor: pointer;
+    }
+    .callout-card:hover, .callout-card.is-active {
+      border-color: var(--blk-color);
+      box-shadow: 0 6px 22px -6px color-mix(in srgb, var(--blk-color) 35%, transparent);
+    }
+    .callout-card.is-dimmed { opacity: 0.42; }
+
+    /* 4-dimension structured explanation sections */
+    .dim-row {
+      display: grid; grid-template-columns: 62px 1fr; gap: 8px; align-items: baseline;
+      padding-top: 6px; border-top: 1px dashed color-mix(in srgb, var(--border) 65%, transparent);
+    }
+    .dim-row:first-of-type { border-top: none; padding-top: 2px; }
+    .dim-tag {
+      font-size: 10px; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase;
+      padding: 1.5px 5px; border-radius: 4px; text-align: center;
+      background: color-mix(in srgb, var(--blk-color) 16%, transparent);
+      color: var(--blk-color);
+    }
+    .pattern-badge {
+      display: inline-block; padding: 1px 7px; margin-right: 5px; margin-bottom: 3px;
+      border-radius: 5px; font-size: 11px; font-weight: 600;
+      background: color-mix(in srgb, var(--blk-color) 16%, var(--secondary));
+      border: 1px solid color-mix(in srgb, var(--blk-color) 42%, transparent);
+      color: var(--foreground);
+    }
+
+    /* Full-file dual-line-number code lines */
+    .code-line {
+      display: grid; grid-template-columns: 40px 40px 18px 1fr;
+      line-height: 1.55; padding: 0 12px 0 0; font-size: 12.2px; white-space: pre;
+    }
+    .context-line { opacity: 0.92; }
+    .context-line:hover { background: color-mix(in srgb, var(--foreground) 4%, transparent); }
+    .line-num {
+      text-align: right; padding-right: 8px; color: var(--muted-foreground);
+      opacity: 0.58; user-select: none; font-size: 11.2px;
+    }
+    .diff-mark { text-align: center; user-select: none; font-weight: 700; }
+    .diff-add { color: var(--success); }
+    .diff-del { color: var(--error); }
+    .added-line { background: color-mix(in srgb, var(--success) 11%, transparent); }
+    .deleted-line {
+      background: color-mix(in srgb, var(--error) 12%, transparent);
+      text-decoration: line-through; opacity: 0.74;
+    }
+
+    .tok-kw { color: var(--chart-1); font-weight: 600; }
+    .tok-fn { color: var(--chart-2); }
+    .tok-num { color: var(--chart-3); }
+    .tok-str { color: var(--success); }
+    .tok-cm { color: var(--muted-foreground); font-style: italic; opacity: 0.85; }
+    .tok-type { color: var(--chart-4); }
+
+    .file-tab { border: 1px solid transparent; border-bottom: 2px solid transparent; color: var(--muted-foreground); transition: all 150ms ease; }
+    .file-tab:hover { color: var(--foreground); background: color-mix(in srgb, var(--foreground) 5%, transparent); }
+    .file-tab.is-current { color: var(--foreground); background: var(--card); border-color: var(--border); border-bottom-color: var(--primary); }
+    .nav-pill { border: 1px solid var(--border); background: var(--card); color: var(--foreground); transition: all 150ms ease; }
+    .nav-pill.is-selected { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
+
+    #arrow-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 20; overflow: visible; }
+    .connector-path { fill: none; transition: opacity 160ms ease, stroke-width 160ms ease; }
+    .tab-pane { display: none; }
+    .tab-pane.is-visible { display: contents; }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased">
+  <div class="max-w-[1520px] mx-auto px-4 py-4 space-y-4">
+    <!-- Sticky Top IDE Navigation Header -->
+    <header class="sticky top-2 z-40 bg-[var(--card)] border border-[var(--border)] rounded-xl shadow-md overflow-hidden backdrop-blur">
+      <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 border-b border-[var(--border)]">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="flex items-center gap-1.5" aria-hidden="true">
+            <span class="w-3 h-3 rounded-full bg-[var(--error)] opacity-80"></span>
+            <span class="w-3 h-3 rounded-full bg-[var(--warning)] opacity-80"></span>
+            <span class="w-3 h-3 rounded-full bg-[var(--success)] opacity-80"></span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 min-w-0">
+            <span class="font-semibold text-sm">{{REVIEW_TITLE}}</span>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-[var(--secondary)] text-[var(--secondary-foreground)]">{{FILE_COUNT}} files · 完整上下文</span>
+            <span class="code-font text-xs text-[var(--success)] font-semibold">+{{ADDITIONS}}</span>
+            <span class="code-font text-xs text-[var(--error)] font-semibold">-{{DELETIONS}}</span>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5 text-xs">
+          <button id="prev-change-btn" class="px-2 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:border-[var(--primary)] cursor-pointer" title="跳到上一处改动">↑ 上一处</button>
+          <button id="next-change-btn" class="px-2 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:border-[var(--primary)] cursor-pointer" title="跳到下一处改动">↓ 下一处</button>
+          <button id="global-pseudo-toggle" class="px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:border-[var(--primary)] transition cursor-pointer">⇄ 全部切换伪代码</button>
+          <button id="theme-toggle" class="hidden px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] cursor-pointer">切换浅色/深色</button>
+          <button id="reset-btn" class="hidden px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] cursor-pointer">重置聚焦</button>
+        </div>
+      </div>
+
+      <!-- Repeat .file-tab per changed file -->
+      <div class="flex items-center gap-1 px-3 pt-1.5 bg-[var(--sidebar)] overflow-x-auto border-b border-[var(--border)]" role="tablist"></div>
+
+      <div id="pill-bar" class="flex flex-wrap items-center gap-1.5 px-4 py-2"></div>
+    </header>
+
+    <main id="canvas-root" class="relative grid grid-cols-1 lg:grid-cols-[minmax(0,1.24fr)_72px_minmax(350px,0.96fr)] gap-y-4 items-start">
+      <svg id="arrow-overlay" class="hidden lg:block" aria-hidden="true">
+        <defs id="arrow-defs"></defs>
+        <g id="arrow-paths"></g>
+      </svg>
+
+      <!-- For each fileKey, emit <div class="tab-pane" data-pane="fileKey"> containing:
+           1) <section class="code-pane ..."> Full unabridged file from line 1 to EOF:
+                - Unchanged lines: <div class="code-line context-line"><span class="line-num">old</span><span class="line-num">new</span><span class="diff-mark"> </span><span>...</span></div>
+                - Changed blocks: <div id="code-{fileKey}-{id}" data-block="{id}" class="code-block-group blk-c{k}">
+                    .code-block-toolbar + .source-view (all + / - / bridge lines) + .pseudo-view
+           2) <div class="hidden lg:block" aria-hidden="true"></div>
+           3) <aside class="cards-pane space-y-3 lg:space-y-0" data-cards="{fileKey}">
+                - <article id="card-{fileKey}-{id}" data-block="{id}" class="callout-card blk-c{k} ..."> (What / Why / How / Design)
+      -->
+    </main>
+  </div>
+
+  <script>
+    // Populate FILE_META with each fileKey -> [{ id, label, color: '--chart-N' }, ...]
+    const FILE_META = {};
+
+    const isStandalone = !getComputedStyle(document.documentElement).getPropertyValue('--background').trim();
+    const themeToggleBtn = document.getElementById('theme-toggle');
+    if (isStandalone) {
+      const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      document.body.classList.add(prefersDark ? 'standalone-dark' : 'standalone-light');
+      themeToggleBtn.classList.remove('hidden');
+      themeToggleBtn.textContent = prefersDark ? '☀ 浅色主题' : '🌙 深色主题';
+      themeToggleBtn.addEventListener('click', () => {
+        const nowDark = document.body.classList.contains('standalone-dark');
+        document.body.classList.toggle('standalone-dark', !nowDark);
+        document.body.classList.toggle('standalone-light', nowDark);
+        themeToggleBtn.textContent = nowDark ? '🌙 深色主题' : '☀ 浅色主题';
+        requestAnimationFrame(layoutCardsAndArrows);
+      });
+    }
+
+    let currentFile = Object.keys(FILE_META)[0] || '';
+    let selectedBlock = null;
+    let hoveredBlock = null;
+    let globalPseudoAll = false;
+    const pseudoState = new Set();
+
+    const canvasRoot = document.getElementById('canvas-root');
+    const svgDefs = document.getElementById('arrow-defs');
+    const svgPaths = document.getElementById('arrow-paths');
+    const pillBar = document.getElementById('pill-bar');
+    const resetBtn = document.getElementById('reset-btn');
+    const prevBtn = document.getElementById('prev-change-btn');
+    const nextBtn = document.getElementById('next-change-btn');
+    const globalPseudoBtn = document.getElementById('global-pseudo-toggle');
+    const fileTabs = document.querySelectorAll('.file-tab');
+    const tabPanes = document.querySelectorAll('.tab-pane');
+
+    function resolveColor(varName) {
+      return getComputedStyle(document.body).getPropertyValue(varName).trim()
+        || getComputedStyle(document.documentElement).getPropertyValue(varName).trim()
+        || '#6366f1';
+    }
+
+    function getActiveFocus() { return hoveredBlock ?? selectedBlock; }
+
+    function jumpToBlock(blockId) {
+      selectedBlock = blockId;
+      const target = document.getElementById(`code-${currentFile}-${blockId}`);
+      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      updateVisualStates();
+    }
+
+    prevBtn.addEventListener('click', () => {
+      const blocks = FILE_META[currentFile] || [];
+      if (!blocks.length) return;
+      const idx = blocks.findIndex((b) => b.id === selectedBlock);
+      const prevIdx = idx <= 0 ? blocks.length - 1 : idx - 1;
+      jumpToBlock(blocks[prevIdx].id);
+    });
+
+    nextBtn.addEventListener('click', () => {
+      const blocks = FILE_META[currentFile] || [];
+      if (!blocks.length) return;
+      const idx = blocks.findIndex((b) => b.id === selectedBlock);
+      const nextIdx = idx < 0 || idx >= blocks.length - 1 ? 0 : idx + 1;
+      jumpToBlock(blocks[nextIdx].id);
+    });
+
+    function syncPseudoUI(key) {
+      const [fileKey, idStr] = key.split(':');
+      const isOn = pseudoState.has(key);
+      const codeEl = document.getElementById(`code-${fileKey}-${idStr}`);
+      if (codeEl) codeEl.classList.toggle('show-pseudo', isOn);
+      document.querySelectorAll(`[data-toggle-pseudo="${key}"]`).forEach((btn) => {
+        btn.classList.toggle('is-pseudo-on', isOn);
+        const isCardBtn = btn.dataset.shortLabel === '1';
+        btn.textContent = isOn ? (isCardBtn ? '⇄ 源码' : '⇄ 查看源码 Diff') : (isCardBtn ? '⇄ 伪代码' : '⇄ 查看伪代码');
+      });
+    }
+
+    function updateGlobalPseudoBtnLabel() {
+      let total = 0, onCount = 0;
+      Object.entries(FILE_META).forEach(([fk, blks]) => {
+        blks.forEach((b) => { total += 1; if (pseudoState.has(`${fk}:${b.id}`)) onCount += 1; });
+      });
+      globalPseudoAll = total > 0 && onCount === total;
+      if (globalPseudoBtn) {
+        globalPseudoBtn.textContent = globalPseudoAll ? '⇄ 全部切回源码 Diff' : '⇄ 全部切换伪代码';
+      }
+    }
+
+    document.querySelectorAll('[data-toggle-pseudo]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const key = btn.dataset.togglePseudo;
+        if (pseudoState.has(key)) pseudoState.delete(key);
+        else pseudoState.add(key);
+        syncPseudoUI(key);
+        updateGlobalPseudoBtnLabel();
+        requestAnimationFrame(layoutCardsAndArrows);
+      });
+    });
+
+    if (globalPseudoBtn) {
+      globalPseudoBtn.addEventListener('click', () => {
+        const turnOn = !globalPseudoAll;
+        Object.entries(FILE_META).forEach(([fk, blks]) => {
+          blks.forEach((b) => {
+            const key = `${fk}:${b.id}`;
+            if (turnOn) pseudoState.add(key); else pseudoState.delete(key);
+            syncPseudoUI(key);
+          });
+        });
+        updateGlobalPseudoBtnLabel();
+        requestAnimationFrame(layoutCardsAndArrows);
+      });
+    }
+
+    function renderPills() {
+      const blocks = FILE_META[currentFile] || [];
+      pillBar.innerHTML = '';
+      const allBtn = document.createElement('button');
+      allBtn.className = 'nav-pill text-xs px-2.5 py-1 rounded-lg font-medium cursor-pointer';
+      allBtn.dataset.select = 'all';
+      allBtn.textContent = `全部 ${blocks.length} 处改动`;
+      allBtn.addEventListener('click', () => { selectedBlock = null; updateVisualStates(); });
+      pillBar.appendChild(allBtn);
+
+      blocks.forEach((b) => {
+        const btn = document.createElement('button');
+        btn.className = 'nav-pill text-xs px-2.5 py-1 rounded-lg font-medium flex items-center gap-1.5 cursor-pointer';
+        btn.dataset.select = String(b.id);
+        btn.innerHTML = `<span class="w-2 h-2 rounded-full" style="background: var(${b.color})"></span>${b.label}`;
+        btn.addEventListener('click', () => jumpToBlock(b.id));
+        pillBar.appendChild(btn);
+      });
+    }
+
+    function updateVisualStates() {
+      const focus = getActiveFocus();
+      const blocks = FILE_META[currentFile] || [];
+      pillBar.querySelectorAll('.nav-pill').forEach((pill) => {
+        const val = pill.dataset.select;
+        pill.classList.toggle('is-selected', (selectedBlock === null && val === 'all') || String(selectedBlock) === val);
+      });
+      resetBtn.classList.toggle('hidden', selectedBlock === null);
+      blocks.forEach((b) => {
+        const codeEl = document.getElementById(`code-${currentFile}-${b.id}`);
+        const cardEl = document.getElementById(`card-${currentFile}-${b.id}`);
+        const pathEl = document.getElementById(`arrow-path-${b.id}`);
+        const dotEl = document.getElementById(`arrow-dot-${b.id}`);
+        if (!codeEl || !cardEl) return;
+        const isActive = focus === b.id;
+        const isDimmed = focus !== null && focus !== b.id;
+        codeEl.classList.toggle('is-active', isActive);
+        codeEl.classList.toggle('is-dimmed', isDimmed);
+        cardEl.classList.toggle('is-active', isActive);
+        cardEl.classList.toggle('is-dimmed', isDimmed);
+        if (pathEl) {
+          pathEl.style.opacity = isDimmed ? '0.18' : (isActive ? '1' : '0.84');
+          pathEl.setAttribute('stroke-width', isActive ? '2.8' : '2');
+        }
+        if (dotEl) {
+          dotEl.style.opacity = isDimmed ? '0.18' : '1';
+          dotEl.setAttribute('r', isActive ? '4.5' : '3.5');
+        }
+      });
+    }
+
+    function layoutCardsAndArrows() {
+      const blocks = FILE_META[currentFile] || [];
+      const asideEl = document.querySelector(`aside[data-cards="${currentFile}"]`);
+      const isDesktop = window.innerWidth >= 1024;
+
+      if (asideEl) {
+        if (!isDesktop) {
+          asideEl.style.minHeight = '';
+          blocks.forEach((b) => {
+            const cardEl = document.getElementById(`card-${currentFile}-${b.id}`);
+            if (cardEl) { cardEl.style.position = ''; cardEl.style.top = ''; cardEl.style.left = ''; cardEl.style.right = ''; }
+          });
+        } else {
+          const asideRect = asideEl.getBoundingClientRect();
+          let cursorY = 0;
+          blocks.forEach((b) => {
+            const codeEl = document.getElementById(`code-${currentFile}-${b.id}`);
+            const cardEl = document.getElementById(`card-${currentFile}-${b.id}`);
+            if (!codeEl || !cardEl) return;
+            cardEl.style.position = 'absolute';
+            cardEl.style.left = '0';
+            cardEl.style.right = '0';
+            const desiredTop = codeEl.getBoundingClientRect().top - asideRect.top;
+            const placedTop = Math.max(0, Math.round(desiredTop), cursorY);
+            cardEl.style.top = `${placedTop}px`;
+            cursorY = placedTop + cardEl.offsetHeight + 16;
+          });
+          const targetMinH = `${cursorY}px`;
+          if (asideEl.style.minHeight !== targetMinH) asideEl.style.minHeight = targetMinH;
+        }
+      }
+
+      svgDefs.innerHTML = '';
+      svgPaths.innerHTML = '';
+      if (!isDesktop) return;
+
+      const rootRect = canvasRoot.getBoundingClientRect();
+      blocks.forEach((b) => {
+        const codeEl = document.getElementById(`code-${currentFile}-${b.id}`);
+        const cardEl = document.getElementById(`card-${currentFile}-${b.id}`);
+        if (!codeEl || !cardEl) return;
+        const color = resolveColor(b.color);
+        const codeRect = codeEl.getBoundingClientRect();
+        const cardRect = cardEl.getBoundingClientRect();
+        const startX = cardRect.left - rootRect.left;
+        const startY = cardRect.top + Math.min(cardRect.height * 0.28, 34) - rootRect.top;
+        const endX = codeRect.right - rootRect.left + 4;
+        const endY = codeRect.top + Math.min(codeRect.height * 0.5, 48) - rootRect.top;
+        const gap = Math.max(startX - endX, 24);
+        const cp1X = startX - gap * 0.48;
+        const cp2X = endX + gap * 0.48;
+
+        const marker = document.createElementNS('http://www.w3.org/2000/svg', 'marker');
+        marker.setAttribute('id', `arrowhead-${b.id}`);
+        marker.setAttribute('viewBox', '0 0 10 10');
+        marker.setAttribute('refX', '8'); marker.setAttribute('refY', '5');
+        marker.setAttribute('markerWidth', '6.5'); marker.setAttribute('markerHeight', '6.5');
+        marker.setAttribute('orient', 'auto-start-reverse');
+        const poly = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        poly.setAttribute('d', 'M 0 1.2 L 9 5 L 0 8.8 z'); poly.setAttribute('fill', color);
+        marker.appendChild(poly); svgDefs.appendChild(marker);
+
+        const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        dot.setAttribute('id', `arrow-dot-${b.id}`);
+        dot.setAttribute('cx', startX); dot.setAttribute('cy', startY); dot.setAttribute('r', '3.5'); dot.setAttribute('fill', color);
+        svgPaths.appendChild(dot);
+
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('id', `arrow-path-${b.id}`); path.setAttribute('class', 'connector-path');
+        path.setAttribute('d', `M ${startX} ${startY} C ${cp1X} ${startY}, ${cp2X} ${endY}, ${endX} ${endY}`);
+        path.setAttribute('stroke', color); path.setAttribute('stroke-width', '2');
+        path.setAttribute('marker-end', `url(#arrowhead-${b.id})`);
+        svgPaths.appendChild(path);
+      });
+      updateVisualStates();
+    }
+
+    Object.entries(FILE_META).forEach(([fileKey, blocks]) => {
+      blocks.forEach((b) => {
+        const codeEl = document.getElementById(`code-${fileKey}-${b.id}`);
+        const cardEl = document.getElementById(`card-${fileKey}-${b.id}`);
+        [codeEl, cardEl].forEach((el) => {
+          if (!el) return;
+          el.addEventListener('mouseenter', () => { if (currentFile === fileKey) { hoveredBlock = b.id; updateVisualStates(); } });
+          el.addEventListener('mouseleave', () => { if (currentFile === fileKey) { hoveredBlock = null; updateVisualStates(); } });
+          el.addEventListener('click', () => { if (currentFile === fileKey) { selectedBlock = selectedBlock === b.id ? null : b.id; updateVisualStates(); } });
+        });
+      });
+    });
+
+    fileTabs.forEach((tab) => tab.addEventListener('click', () => {
+      currentFile = tab.dataset.file; selectedBlock = null; hoveredBlock = null;
+      fileTabs.forEach((t) => t.classList.toggle('is-current', t.dataset.file === currentFile));
+      tabPanes.forEach((p) => p.classList.toggle('is-visible', p.dataset.pane === currentFile));
+      renderPills(); requestAnimationFrame(layoutCardsAndArrows);
+    }));
+
+    resetBtn.addEventListener('click', () => { selectedBlock = null; hoveredBlock = null; updateVisualStates(); });
+
+    renderPills();
+    const ro = new ResizeObserver(() => requestAnimationFrame(layoutCardsAndArrows));
+    document.querySelectorAll('.code-pane').forEach((el) => ro.observe(el));
+    window.addEventListener('resize', () => requestAnimationFrame(layoutCardsAndArrows));
+    window.addEventListener('themechange', () => requestAnimationFrame(layoutCardsAndArrows));
+    window.addEventListener('load', () => requestAnimationFrame(layoutCardsAndArrows));
+    requestAnimationFrame(layoutCardsAndArrows);
+  </script>
+</body>
+</html>
